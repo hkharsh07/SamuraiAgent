@@ -1,0 +1,14 @@
+# Core Dependencies
+dataclasses-json==0.5.7
+psutil==5.9.0
+
+# Testing Dependencies
+pytest==7.4.3
+pytest-cov==4.1.0
+hypothesis==6.92.1
+
+# Development Dependencies
+black==23.12.1
+isort==5.13.2
+mypy==1.7.1
+flake8==6.1.0
