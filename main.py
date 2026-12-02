@@ -373,6 +373,32 @@ def main() -> int:
                 use_agent = C.ENABLE_CODING_AGENT and (
                     bool(forced_mode) or not (explicit_vision and C.ENABLE_LLM_BRAIN)
                 )
+                conversational = (
+                    not handled
+                    and not explicit_vision
+                    and C.ENABLE_LLM_CHAT
+                    and (
+                        forced_mode == "chat"
+                        or (not forced_mode and brain.is_conversational(text))
+                    )
+                )
+                if conversational and not cancel_event.is_set():
+                    log.info(
+                        "Routing to conversational chat (mode=%s)",
+                        forced_mode or "auto",
+                    )
+                    response = brain.respond(text, cancel_event=cancel_event)
+                    if (
+                        response
+                        and response != brain.CHAT_UNAVAILABLE_RESPONSE
+                        and not cancel_event.is_set()
+                    ):
+                        handled = True
+                        notify(response)
+                    else:
+                        log.info(
+                            "Conversational chat unavailable; continuing to task paths"
+                        )
                 harness_eligible = (
                     interpreter_harness is not None
                     and not handled

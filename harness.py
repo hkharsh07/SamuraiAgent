@@ -342,6 +342,7 @@ class OpenInterpreterHarness:
         env["SAMURAI_OI_CONTEXT_WINDOW"] = str(C.OPEN_INTERPRETER_CONTEXT_WINDOW)
         env["SAMURAI_OI_MAX_TOKENS"] = str(C.OPEN_INTERPRETER_MAX_TOKENS)
         env["SAMURAI_OI_MAX_OUTPUT"] = str(C.OPEN_INTERPRETER_MAX_OUTPUT)
+        env["SAMURAI_OI_TEMPERATURE"] = str(C.OPEN_INTERPRETER_TEMPERATURE)
         env["SAMURAI_OI_VISION"] = "true" if C.OPEN_INTERPRETER_VISION else "false"
         env["SAMURAI_OI_AUTO_RUN"] = "true"
         return env

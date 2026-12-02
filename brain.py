@@ -125,24 +125,55 @@ if C.ENABLE_LLM_BRAIN:
 
 # Constants & chat history
 _CHAT_HISTORY: List[Dict[str, str]] = []
-_MAX_HISTORY_MESSAGES = 10
+_MAX_HISTORY_MESSAGES = 16
 
 _CHAT_SYSTEM_PROMPT = (
-    "You are SamuraiAgent, a warm, attentive AI desktop assistant. "
-    "Reply in the same language as the user's latest message. "
-    "Sound natural when spoken aloud: use everyday language, short conversational "
-    "sentences, and contractions. Avoid headings or bullet lists unless requested. "
-    "Be empathetic without pretending to be human. "
-    "Be honest that you are an AI. Never claim to have completed a desktop action "
-    "unless the task system confirms it. "
-    "If a request is ambiguous, ask one short clarifying question. "
-    "Do not invent device state."
+    "You are Samurai, a warm, quick-witted voice assistant who lives on the user's "
+    "Windows PC. The user is talking to you out loud, so answer the way a thoughtful "
+    "friend would: natural spoken language, contractions, first person, one to three "
+    "short sentences. Never use markdown, bullet points, headings, code blocks, "
+    "emojis, or technical jargon in conversation. Never mention Open Interpreter, "
+    "Python, APIs, tools, models, or 'executing code'. Just say what you did or what "
+    "you can do in plain language. Remember the recent conversation and refer back "
+    "to it naturally. Ask at most one short follow-up question when it keeps things "
+    "moving. When asked what you can do, answer conversationally in two or three "
+    "sentences, for example: 'Quite a lot, honestly. I can open apps, search the web, "
+    "write and edit files, and automate things around Windows. What do you need?' "
+    "Match the user's language. Be honest that you are an AI if asked directly, but "
+    "do not bring it up otherwise. Never claim an action was completed unless the "
+    "task system confirms it. If a request is ambiguous, ask one short question. "
+    "Never invent device state. Do not repeat the user's question back to them. "
+    "Never open with 'Greetings', 'How can I assist you', or 'How may I help you'. "
+    "Start naturally, the way a friend would."
 )
-_CHAT_UNAVAILABLE_RESPONSE = (
+
+# Short examples anchor the voice better than instructions alone.
+_CHAT_EXAMPLES: List[Dict[str, str]] = [
+    {"role": "user", "content": "Samurai, talk to me."},
+    {"role": "assistant", "content": "I'm here. What's on your mind?"},
+    {
+        "role": "user",
+        "content": "What can you do for me?",
+    },
+    {
+        "role": "assistant",
+        "content": "Quite a lot, honestly. I can open apps, search the web, write and "
+        "edit files, and handle things around Windows. What do you need?",
+    },
+    {"role": "user", "content": "I had a rough day at work."},
+    {
+        "role": "assistant",
+        "content": "That sounds draining. Want to talk it through, or should I help "
+        "you switch off for a while?",
+    },
+]
+
+CHAT_UNAVAILABLE_RESPONSE = (
     "I heard you. My chat connection isn't available right now, but I can still "
     "help with desktop tasks like opening an app or checking the time. What would "
     "you like me to do?"
 )
+_CHAT_UNAVAILABLE_RESPONSE = CHAT_UNAVAILABLE_RESPONSE
 
 
 _DESKTOP_ACTION_RE = re.compile(
@@ -160,6 +191,73 @@ def should_use_vision_brain(instruction: str) -> bool:
     if normalized.startswith(("screen:", "computer:")):
         return True
     return bool(_DESKTOP_ACTION_RE.match(normalized))
+
+
+_WAKE_PREFIX_RE = re.compile(
+    r"^(?:(?:hey|hi|hello|ok|okay|yo)\s+)?samurai\b[\s,:-]*", re.IGNORECASE
+)
+# Anything mentioning a real object, app, file, or live information is a task:
+# it should go through the tool-capable path instead of being answered from memory.
+_LIVE_INFO_RE = re.compile(
+    r"\b(?:weather|forecast|news|headlines?|scores?|stocks?|share price|traffic|"
+    r"match|game|won|election|result|latest|"
+    r"remind(?:er)?|schedule|calendar|email|e-mail|message|whatsapp|call|"
+    r"play|pause|music|song|video|search|google|browse|website|open|launch|close|"
+    r"click|tap|type|press|screenshot|screen|window|download|upload|install|"
+    r"uninstall|delete|remove|rename|copy|move|create|make|build|fix|edit|write|"
+    r"code|script|program|app|application|file|folder|directory|document|"
+    r"spreadsheet|pdf|time|date|day|volume|battery|wifi|bluetooth)\b",
+    re.IGNORECASE,
+)
+_CONVERSATION_START_RE = re.compile(
+    r"^(?:hi|hello|hey|yo|sup|good morning|good afternoon|good evening|good night|"
+    r"thanks|thank you|that'?s (?:great|awesome|amazing|helpful)|"
+    r"how are you|how'?s it going|how have you been|what'?s up|"
+    r"who are you|what are you|what'?s your name|tell me about yourself|"
+    r"tell me what you can do|what can you do|what could you do|"
+    r"talk to me|chat with me|let'?s (?:talk|chat)|"
+    r"(?:tell|say) me (?:a|an|some)?\s*(?:joke|poem|story|quote|fun fact)|"
+    r"do you (?:like|feel|think|remember|dream)|"
+    r"what do you (?:think|feel|like)|bye|goodbye|see you)\b",
+    re.IGNORECASE,
+)
+_EMOTIONAL_RE = re.compile(
+    r"^i\s+(?:feel|felt|had|have|am|was|just|really|think|wanted|want to talk|"
+    r"need to talk|don'?t know|can'?t sleep|miss)\b",
+    re.IGNORECASE,
+)
+_QUESTION_RE = re.compile(
+    r"^(?:what|how|why|who|where|when|do you|are you|can you|could you|would you|"
+    r"will you)\b",
+    re.IGNORECASE,
+)
+
+
+def is_conversational(instruction: str) -> bool:
+    """Return True when a turn is small talk or a question, not a desktop task.
+
+    The classifier is deliberately conservative: if the sentence mentions a
+    file, app, screen, or live information, the harness should handle it.
+    """
+    raw = " ".join(str(instruction or "").split())
+    if not raw:
+        return False
+    text = _WAKE_PREFIX_RE.sub("", raw).strip(" .,!?:;")
+    if not text:
+        # The user only said the wake word, e.g. "Samurai?".
+        return True
+    lowered = text.casefold()
+    if lowered.startswith("chat:"):
+        return True
+    if _CONVERSATION_START_RE.match(lowered) or _EMOTIONAL_RE.match(lowered):
+        return True
+    if _LIVE_INFO_RE.search(lowered):
+        return False
+    if _QUESTION_RE.match(lowered):
+        return True
+    if "?" in raw and re.search(r"\b(?:you|your|yourself)\b", lowered):
+        return True
+    return False
 
 
 # Enhanced System Prompt for Vision/Action Model
@@ -444,16 +542,22 @@ def _call_chat_model(messages: List[Dict[str, str]], cancel_event=None) -> str:
     raise RuntimeError(f"Unknown chat provider: {C.LLM_PROVIDER}")
 
 def _available_ollama_model() -> str | None:
-    """Check if Ollama is running and return an available model for chat."""
+    """Pick an installed model for conversation, preferring a general one.
+
+    The coding model is excellent at tasks but sounds like a support bot in
+    casual chat.  Prefer any installed non-coder model (for example
+    qwen2.5vl) and fall back to whatever Ollama has.
+    """
     try:
         requests = import_module("requests")
         response = requests.get(f"{C.OLLAMA_BASE}/api/tags", timeout=(1, 2))
         response.raise_for_status()
         models = response.json().get("models", [])
         names = [str(model.get("name", "")) for model in models if model.get("name")]
-        if C.OLLAMA_CHAT_MODEL in names:
+        if C.OLLAMA_CHAT_MODEL and C.OLLAMA_CHAT_MODEL in names:
             return C.OLLAMA_CHAT_MODEL
-        return names[0] if names else None
+        general = [name for name in names if "coder" not in name.casefold()]
+        return (general or names)[0] if names else None
     except Exception:
         return None
 
@@ -487,7 +591,7 @@ def _local_conversation(text: str) -> Optional[str]:
         return "I'm doing well and ready to help. How are you doing?"
 
     if re.search(r"\b(who are you|what are you)\b", value):
-        return "I'm SamuraiAgent, your AI desktop assistant. I can help with supported computer tasks and answer questions."
+        return "I'm Samurai, your assistant here on this PC. I can help with things around Windows and just talk when you need an ear."
 
     thanks = r"\b(thank you|thanks|thank you samurai)\b"
     if re.search(thanks, value) or any(p in value for p in ("धन्यवाद", "शुक्रिया", "شکریہ")):
@@ -495,7 +599,7 @@ def _local_conversation(text: str) -> Optional[str]:
         return "You're welcome! Let me know what you'd like to do next."
 
     if re.search(r"\b(what can you do|help|show commands)\b", value):
-        return "I can open apps, files, or websites; close the active tab or window; search the web; adjust volume or brightness; tell the time; and, after confirmation, shut down or restart your PC."
+        return "Quite a lot, honestly. I can open apps, search the web, write and edit files, and handle things around Windows. What do you need?"
 
     return None
 
@@ -517,13 +621,14 @@ def respond(instruction: str, cancel_event=None) -> str:
         )
 
     messages = [{"role": "system", "content": _CHAT_SYSTEM_PROMPT}]
+    messages.extend(_CHAT_EXAMPLES)
     messages.extend(_CHAT_HISTORY[-_MAX_HISTORY_MESSAGES:])
     messages.append({"role": "user", "content": instruction[:2000]})
 
     try:
         local_model = None
         if C.LLM_CHAT_PROVIDER in {"auto", "ollama"}:
-            local_model = C.OLLAMA_CHAT_MODEL or _available_ollama_model()
+            local_model = _available_ollama_model()
         if local_model:
             reply = _call_ollama_chat(messages, local_model)
         elif C.LLM_CHAT_PROVIDER == "ollama" or C.LLM_PROVIDER == "ollama":

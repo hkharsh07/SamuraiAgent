@@ -29,6 +29,21 @@ Source: <https://github.com/hkharsh07/SamuraiAgent>
 - The log is written beside the executable (or beside `main.py` when running
   from source).
 
+## Conversation, voice, and tasks
+
+- Casual talk, greetings, feelings, and questions about Samurai go through a
+  dedicated chat path with short-term memory. It prefers an installed
+  general-purpose Ollama model (for example `qwen2.5vl:3b`) and is prompted to
+  answer in one to three spoken sentences, without markdown or code jargon.
+- Desktop requests still go to the Open Interpreter harness with the coding
+  model. Its final message is also written for speech: a short, plain-English
+  confirmation of what actually happened, never a log or code dump.
+- Say `chat: ...` to force conversation, `agent: ...` or `code: ...` to force
+  the coding agent, and `screen: ...` or `computer: ...` to force screen-aware
+  computer control.
+- `edge-tts>=7.4.2` is required for the natural neural voice. Older builds can
+  intermittently receive HTTP 403 and fall back to the robotic Windows voice.
+
 ## Second pass — gaps closed in this update
 
 The previous pass fixed the crash bugs (below). This pass closes four

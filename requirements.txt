@@ -6,7 +6,7 @@ Pillow
 pynput
 SpeechRecognition
 PyAudio
-edge-tts
+edge-tts>=7.4.2
 pyttsx3
 screen_brightness_control
 PyInstaller
