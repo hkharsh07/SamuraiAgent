@@ -1,4 +1,16 @@
-# SamuraiAgent — fixed
+# SamuraiAgent
+
+## Download
+
+Windows build: **[SamuraiAgent.exe](https://github.com/hkharsh07/SamuraiAgent/releases/latest)**
+
+The executable includes the Qt UI, voice loop, deterministic desktop tasks, the
+native coding agent, and the Open Interpreter client. To use the Open
+Interpreter harness on a new machine, install the separate Python 3.12 runtime
+described in [Open Interpreter harness](#open-interpreter-harness); without it
+the app automatically falls back to the native agent.
+
+Source: <https://github.com/hkharsh07/SamuraiAgent>
 
 ## Voice, microphone, and compact panel update
 
