@@ -2,6 +2,26 @@
 import subprocess
 import sys
 import os
+import shutil
+
+
+def _copy_worker_files(base_dir: str, filenames: list[str]) -> None:
+    """Copy the Python 3.12 worker's modules beside the exe.
+
+    They must not be loaded from PyInstaller's _MEIPASS directory: it contains
+    Python 3.13 extension modules, and a 3.12 interpreter that sees them fails
+    with "Module use of python313.dll conflicts with this version of Python".
+    """
+    dist_dir = os.path.join(base_dir, "dist")
+    os.makedirs(dist_dir, exist_ok=True)
+    copied = 0
+    for filename in filenames:
+        source = os.path.join(base_dir, filename)
+        if not os.path.isfile(source):
+            continue
+        shutil.copy2(source, os.path.join(dist_dir, filename))
+        copied += 1
+    print(f"[INFO] Copied {copied} worker files beside the executable.")
 
 
 def _link_harness_runtime(base_dir: str) -> None:
@@ -74,14 +94,10 @@ def build():
         "--hidden-import", "pynput.mouse._win32",
         "main.py",
     ]
-    for filename in harness_files:
-        path = os.path.join(base_dir, filename)
-        if os.path.isfile(path):
-            cmd.insert(-1, "--add-data")
-            cmd.insert(-1, f"{path}{os.pathsep}.")
     result = subprocess.run(cmd, cwd=base_dir)
     if result.returncode == 0:
         print("\n[SUCCESS] Build complete! Executable is located in the 'dist' directory.")
+        _copy_worker_files(base_dir, harness_files)
         _link_harness_runtime(base_dir)
         print("PyInstaller command:")
         print(" ".join(f'"{item}"' if " " in item else item for item in cmd))

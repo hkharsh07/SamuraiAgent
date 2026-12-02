@@ -46,6 +46,30 @@ def _base_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
+def _worker_base() -> Path:
+    """Directory that holds the worker and its plain-Python modules.
+
+    A one-file PyInstaller build extracts to a temporary ``_MEIPASS`` folder
+    that also contains Python 3.13 extension modules and DLLs.  Putting that
+    folder on a Python 3.12 worker's ``sys.path`` makes it import the wrong
+    ``_socket.pyd`` (the "python313.dll conflicts" failure).  ``build.py``
+    copies the worker files beside the ``.exe`` instead, so use that directory.
+    """
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def _start_ollama() -> None:
+    """Start the native agent's Ollama daemon before choosing a model."""
+    try:
+        import agent as _agent
+
+        _agent._ensure_ollama()
+    except Exception:
+        log.debug("Could not start Ollama for the harness", exc_info=True)
+
+
 def _prefixed(prefix: str, model: str) -> str:
     model = model.strip()
     if not model:
@@ -123,6 +147,7 @@ class OpenInterpreterHarness:
         self._stderr_thread: Optional[threading.Thread] = None
         self._stderr_lines: list[str] = []
         self._closed = False
+        self._ollama_started = False
 
     # ------------------------------------------------------------ discovery --
     @staticmethod
@@ -190,20 +215,26 @@ class OpenInterpreterHarness:
         )
 
     def _resolve_worker(self) -> Path:
-        base = _base_dir()
+        base = _worker_base()
         candidates = []
         if self.worker_script:
             candidates.append(Path(self.worker_script))
-        candidates.append(base / "harness_worker.py")
-        if getattr(sys, "frozen", False):
-            candidates.append(Path(sys.executable).parent / "harness_worker.py")
+        candidates.extend(
+            [
+                base / "harness_worker.py",
+                base / "worker" / "harness_worker.py",
+            ]
+        )
         for candidate in candidates:
             try:
                 if candidate.is_file():
                     return candidate
             except OSError:
                 continue
-        raise HarnessUnavailable("harness_worker.py was not found next to the app")
+        raise HarnessUnavailable(
+            "harness_worker.py was not found next to the app. Rebuild with "
+            "`python build.py` so the worker files are copied beside the exe."
+        )
 
     def available(self) -> tuple[bool, str]:
         """Cheap check used by the router before trying a harness turn."""
@@ -239,6 +270,14 @@ class OpenInterpreterHarness:
         if C.AGENT_PROVIDER in ("auto", "ollama") or C.LLM_PROVIDER == "ollama":
             configured = (C.AGENT_MODEL or "").strip()
             installed = _ollama_models(C.OLLAMA_BASE)
+            if not installed and not self._ollama_started:
+                # The native coding agent starts Ollama lazily, but the harness
+                # may get the first command.  Start it here so the configured
+                # model can be resolved instead of falling back to a model that
+                # is not installed.
+                self._ollama_started = True
+                _start_ollama()
+                installed = _ollama_models(C.OLLAMA_BASE)
             selected = configured
             if installed and configured not in installed:
                 coders = [name for name in installed if "coder" in name.casefold()]
@@ -281,9 +320,19 @@ class OpenInterpreterHarness:
         model, api_base, api_key = self._default_model()
         self.model_name = model
         env = os.environ.copy()
-        base = str(_base_dir())
-        existing = env.get("PYTHONPATH", "")
-        env["PYTHONPATH"] = base + (os.pathsep + existing if existing else "")
+        base = str(_worker_base())
+        env["PYTHONPATH"] = base
+        env["PYTHONSAFEPATH"] = "1"
+        # A frozen one-file app must not leak its 3.13 stdlib/DLL directory to
+        # the Python 3.12 worker.
+        env.pop("PYTHONHOME", None)
+        meipass = getattr(sys, "_MEIPASS", "")
+        if meipass and env.get("PATH"):
+            env["PATH"] = os.pathsep.join(
+                part
+                for part in env["PATH"].split(os.pathsep)
+                if part and os.path.normcase(part) != os.path.normcase(meipass)
+            )
         env["PYTHONIOENCODING"] = "utf-8"
         env["PYTHONUTF8"] = "1"
         env["SAMURAI_OI_MODEL"] = model
@@ -325,7 +374,7 @@ class OpenInterpreterHarness:
                     encoding="utf-8",
                     errors="replace",
                     bufsize=1,
-                    cwd=str(_base_dir()),
+                    cwd=str(_worker_base()),
                     env=env,
                     creationflags=creationflags,
                 )

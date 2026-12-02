@@ -84,6 +84,7 @@ def test_default_model_uses_ollama_openai_compatibility(monkeypatch):
     monkeypatch.setattr(C, "OLLAMA_BASE", "http://localhost:11434")
     monkeypatch.setattr(C, "LLM_PROVIDER", "ollama")
     monkeypatch.setattr(harness, "_ollama_models", lambda base: [])
+    monkeypatch.setattr(harness, "_start_ollama", lambda: None)
     client = harness.OpenInterpreterHarness()
 
     model, api_base, api_key = client._default_model()
@@ -149,4 +150,14 @@ def test_build_env_exports_protocol_settings(tmp_path, monkeypatch):
     assert env["SAMURAI_OI_MAX_TOKENS"] == "678"
     assert env["SAMURAI_OI_MAX_OUTPUT"] == "9000"
     assert env["SAMURAI_OI_VISION"] == "true"
-    assert str(Path(harness._base_dir())) in env["PYTHONPATH"]
+    assert env["PYTHONSAFEPATH"] == "1"
+    assert str(Path(harness._worker_base())) == env["PYTHONPATH"]
+
+
+def test_worker_base_uses_exe_directory_when_frozen(tmp_path, monkeypatch):
+    exe = tmp_path / "SamuraiAgent.exe"
+    exe.touch()
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(exe))
+
+    assert harness._worker_base() == tmp_path.resolve()

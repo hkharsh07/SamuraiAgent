@@ -218,13 +218,17 @@ For an OpenAI-compatible or hosted provider, set `SAMURAI_OI_MODEL`,
 
 **Packaging**
 
-`python build.py` ships `harness_worker.py`, `samurai_tools.py`, `agent.py`,
-`tasks.py`, `config.py`, and `i18n.py` as plain files so the external 3.12
-worker can import them. It also links `.venv-oi` to
-`dist/runtime/open_interpreter` when that venv exists. The link is local to this
-machine; for a portable build, install the 3.12 runtime beside the exe or set
-`SAMURAI_OI_PYTHON`. Open Interpreter is AGPL-3.0 and runs as a separate
-process; review its license before redistributing the runtime.
+`python build.py` copies `harness_worker.py`, `samurai_tools.py`, `agent.py`,
+`tasks.py`, `config.py`, and `i18n.py` beside the exe so the external 3.12
+worker can import them. They are deliberately **not** embedded in the
+PyInstaller archive: its temporary `_MEIPASS` folder contains Python 3.13
+extension modules, and loading those from a 3.12 process causes
+`Module use of python313.dll conflicts with this version of Python`. The build
+also links `.venv-oi` to `dist/runtime/open_interpreter` when that venv exists.
+The link is local to this machine; for a portable build, install the 3.12
+runtime beside the exe or set `SAMURAI_OI_PYTHON`. Open Interpreter is AGPL-3.0
+and runs as a separate process; review its license before redistributing the
+runtime.
 
 ## Running in the background
 
